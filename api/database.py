@@ -17,8 +17,8 @@ def start_bank():
     '''
     cur.execute(sql_command)
 
-    # sql_index = "CREATE INDEX IF NOT EXISTS idx_leads_name ON leads(name);"
-    # cur.execute(sql_index)
+    sql_index = "CREATE INDEX IF NOT EXISTS idx_leads_name ON leads(name);"
+    cur.execute(sql_index)
 
     con.commit()
      

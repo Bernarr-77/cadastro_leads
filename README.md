@@ -1,50 +1,52 @@
-Uma API RESTful construída para gerenciamento de clientes (CRM) com foco em performance, validação estrita de dados e otimização de banco de dados relacional.
+# API de Leads (CRM)
 
-## Arquitetura e Decisões Técnicas
+API REST em FastAPI para gerenciar leads, com validação de dados, paginação e busca. O projeto também serve para medir, em uma base de 30.000 registros, o efeito de um índice B-tree no SQLite.
 
-Este projeto foi desenvolvido para suportar testes de estresse com alto volume de dados, implementando táticas de engenharia para evitar gargalos de I/O (disco) e estouro de memória RAM:
+## Decisões técnicas
 
-* **Validação de Contratos:** Uso agressivo do Pydantic para garantir que nenhum dado malformado (e-mails inválidos, telefones fora do padrão E.164) alcance o banco de dados.
-* **Otimização de Busca (B-Tree):** Indexação de colunas críticas no SQLite, eliminando varreduras completas de tabela (*Full Table Scans*) e reduzindo o tempo de resposta de `~6.0s` para `< 0.001s` em buscas não-exatas em uma base de 30.000 registros.
-* **Paginação de Dados:** Implementação cirúrgica de `LIMIT` e `OFFSET` direto na query SQL para garantir um payload de rede previsível e proteger o servidor contra requisições massivas.
-* **Seeding Massivo:** Script de carga integrado utilizando `executemany` para injeção otimizada de dezenas de milhares de registros em uma única transação de disco, evitando loop de I/O.
+* **Validação de contratos (Pydantic):** e-mails inválidos e telefones fora do padrão E.164 são barrados antes de chegar ao banco.
+* **Paginação:** `LIMIT` e `OFFSET` aplicados direto na query SQL, para que o tamanho da resposta seja previsível.
+* **Carga em lote (`seed.py`):** gera 30.000 leads fictícios (Faker) e os insere com `executemany` em uma única transação, em vez de um commit por linha.
+* **Índice B-tree em `name`:** criado em `api/database.py`. Em uma medição local (1.000 buscas exatas `name = ?` em 30.000 registros), o tempo caiu de cerca de 1,7 s para cerca de 0,003 s. Os valores absolutos variam por máquina; veja abaixo como reproduzir.
 
-## Stack Tecnológico
-* **Linguagem:** Python
-* **Framework Web:** FastAPI
-* **Banco de Dados:** SQLite (Nativo)
-* **Validação de Dados:** Pydantic
-* **Servidor ASGI:** Uvicorn
-* **Geração de Dados (Stress Test):** Faker
+### Limitação conhecida
 
-## Como Executar Localmente
+O índice só acelera busca **exata** pelo nome. A rota `/leads/search` busca o nome com `LIKE '%texto%'`, e o SQLite resolve isso com varredura completa da tabela, mesmo com o índice. Próximo passo possível: busca de texto com FTS5.
 
-1. Clone este repositório:
+## Stack
+
+Python, FastAPI, SQLite, Pydantic, Uvicorn, Faker.
+
+## Como executar
+
+Rode todos os comandos a partir da raiz do projeto.
+
 ```bash
 git clone https://github.com/Bernarr-77/cadastro_leads.git
 cd cadastro_leads
-# Crie um ambiente virtual:
 
 python -m venv venv
+# Windows: venv\Scripts\activate
+# Linux/Mac: source venv/bin/activate
 
-# No Windows:
-venv\Scripts\activate
+pip install "fastapi[standard]" "pydantic[email]" pydantic-extra-types phonenumbers faker
 
-# No Linux/Mac:
-source venv/bin/activate
+python api/database.py     # cria leads.db, a tabela e o índice
+python seed.py             # insere 30.000 leads fictícios
+fastapi dev api/main.py    # sobe a API
+```
 
-#Instale as dependências do ecossistema:
-pip install fastapi[standart] pydantic[email] pydantic-extra-types phonenumbers faker
+Documentação interativa (Swagger): http://localhost:8000/docs
 
-#Inicialize a infraestrutura do banco de dados (Criação da tabela e do arquivo leads.db):
+## Reproduzindo a medição do índice
+
+```bash
+python teste_velocidade.py    # 1.000 buscas exatas, com índice
+
+# remove o índice e mede de novo:
+python -c "import sqlite3; sqlite3.connect('leads.db').execute('DROP INDEX idx_leads_name')"
+python teste_velocidade.py
+
+# recria o índice:
 python api/database.py
-
-#Execute o script de seeding massivo para injetar 30.000 leads fictícios no banco e testar a performance de paginação e indexação:
-python seed.py
-
-#Navegue para a pasta da API e inicie o servidor ASGI:
-cd api
-fastapi dev main.py
-
-#Acesse a documentação interativa (Swagger UI) para testar as rotas:
-http://localhost:8000/docs
+```
